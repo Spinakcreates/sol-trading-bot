@@ -153,7 +153,7 @@ def round_to_tick(val: float, tick_size: float) -> float:
 
 async def retry_request(
     method: str,
-    url: string,
+    url: str,
     *,
     payload: Optional[dict] = None,
     retries: int = RETRY_COUNT,
