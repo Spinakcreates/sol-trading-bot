@@ -41,9 +41,9 @@ for _lib in ["urllib3", "telegram", "engineio"]:
 # CONSTANTS FROM ENVIRONMENT
 # =============================================================================
 
-BOT_VERSION = "2.0.0-railway"
+BOT_VERSION = "2.0.1-railway"
 
-USE_TESTNET = os.getenv("HL_USE_TESTNET", "false").lower()[0] in ("t", "y", "1")
+USE_TESTNET = os.getenv("HL_USE_TESTNET", "true").lower()[0] in ("t", "y", "1")
 API_BASE = "https://api.hyperliquid-testnet.xyz" if USE_TESTNET else "https://api.hyperliquid.xyz"
 
 PRIVATE_KEY = os.getenv("PRIVATE_KEY", "")
@@ -115,7 +115,7 @@ def require_auth(func):
             username = update.effective_user.username or uid
             logger.warning(f"Unauthorized access denied for user: {username}")
             await update.message.reply_text(
-                "Access Denied\n\nYour Telegram ID is not whitelisted.\nContact the administrator.",
+                "❌ *Access Denied*\n\nYour Telegram ID is not whitelisted.\nContact the administrator.",
                 parse_mode="Markdown"
             )
             return
@@ -153,7 +153,7 @@ def round_to_tick(val: float, tick_size: float) -> float:
 
 async def retry_request(
     method: str,
-    url: str,
+    url: string,
     *,
     payload: Optional[dict] = None,
     retries: int = RETRY_COUNT,
@@ -803,6 +803,8 @@ except ImportError:
 class HyBotTelegram:
     """Command center for portfolio monitoring and trade control."""
 
+    LEVERAGE_LEVELS = [2, 3, 5, 10, 20]
+
     def __init__(self, token: str, hl_client: HyperliquidClient):
         self.token = token
         self.hl = hl_client
@@ -843,7 +845,7 @@ class HyBotTelegram:
 
     async def _cmd_start(self, upd: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await upd.message.reply_text(
-            "HyBot Online\n\nPerpetual futures automation system.\n\n"
+            "*HyBot Online*\n\nPerpetual futures automation system.\n\n"
             "/help - Commands\n/scan - Analyze now\n/balance - Funds\n"
             "/positions - Exposure\n\nTrade responsibly.",
             parse_mode="Markdown"
@@ -851,15 +853,15 @@ class HyBotTelegram:
 
     async def _cmd_help(self, upd: Update, ctx: ContextTypes.DEFAULT_TYPE):
         txt = (
-            "Commands:\n\n"
+            "*Commands:*\n\n"
             "/balance - USDC available\n"
             "/positions - Open trades\n"
-            "/price [SYM] - Quote\n"
+            "/price `[SYM]` - Quote\n"
             "/scan - Trigger analysis\n"
             "/signals - Recent alerts\n"
             "/auto_on - Enable execution\n"
             "/auto_off - Disable execution\n"
-            "/close [SYM] - Exit position\n"
+            "/close `[SYM]` - Exit position\n"
             "/flatten - Close EVERYTHING\n"
             "/config - Settings panel"
         )
@@ -869,37 +871,38 @@ class HyBotTelegram:
         bal = await self.hl.get_balance()
         net = "MAINNET" if self.hl.is_mainnet else "TESTNET"
         await upd.message.reply_text(
-            f"Balance: ${bal:,.2f}\nNetwork: {net}",
+            f"*Balance:* `${bal:,.2f}`\n*Network:* `{net}`",
             parse_mode="Markdown"
         )
 
     async def _cmd_positions(self, upd: Update, ctx: ContextTypes.DEFAULT_TYPE):
         poses = await self.hl.get_positions()
         if not poses:
-            await upd.message.reply_text("No open positions", parse_mode="Markdown")
+            await upd.message.reply_text("*No open positions*", parse_mode="Markdown")
             return
 
-        lines = ["Open Trades:", ""]
+        lines = ["*Open Trades:*\n"]
         tot_pnl = 0
         for p in poses:
             pnl_s = f"+${p['pnl']:.2f}" if p['pnl'] >= 0 else f"-${abs(p['pnl']):.2f}"
             tot_pnl += p['pnl']
-            lines.append(f"{p['coin']} {p['side']} | Sz:{abs(p['size']):.4f} PnL:{pnl_s}")
+            emoji = "🟢" if p['side'] == "LONG" else "🔴"
+            lines.append(f"{emoji} `{p['coin']}` {p['side']} | Sz:`{abs(p['size']):.4f}` PnL:{pnl_s}")
 
         ttl = f"+${tot_pnl:.2f}" if tot_pnl >= 0 else f"-${abs(tot_pnl):.2f}"
-        lines.append(f"\nTotal Float: {ttl}")
+        lines.append(f"\n*Float:* {ttl}")
         await upd.message.reply_text("\n".join(lines), parse_mode="Markdown")
 
     async def _cmd_price(self, upd: Update, ctx: ContextTypes.DEFAULT_TYPE):
         sym = (ctx.args[0].upper() if ctx.args else SOL_DISPLAY)
         px = await self.hl.get_mid(sym)
         if px:
-            await upd.message.reply_text(f"{sym}: ${px:,.4f}", parse_mode="Markdown")
+            await upd.message.reply_text(f"`{sym}`: `${px:,.4f}`", parse_mode="Markdown")
         else:
-            await upd.message.reply_text(f"Could not fetch {sym}", parse_mode="Markdown")
+            await upd.message.reply_text(f"Could not fetch `{sym}`", parse_mode="Markdown")
 
     async def _cmd_scan(self, upd: Update, ctx: ContextTypes.DEFAULT_TYPE):
-        await upd.message.reply_text("Scanning...", parse_mode="Markdown")
+        await upd.message.reply_text("🔍 *Scanning...*", parse_mode="Markdown")
         hits = []
 
         for sym in self.watchlist:
@@ -909,16 +912,17 @@ class HyBotTelegram:
                 hits.append(sig)
 
         if not hits:
-            await upd.message.reply_text("Scan complete - no new setups.")
+            await upd.message.reply_text("Scan complete - no new setups.", parse_mode="Markdown")
             return
 
         for i, h in enumerate(hits, 1):
-            reasons = "\n".join([f"- {r}" for r in h["reasons"]])
+            reasons = "\n".join([f"• {r}" for r in h["reasons"]])
+            emoji = "🟢" if h["signal"] == "LONG" else "🔴"
             msg = (
-                f"Signal #{i} {h['symbol']}\n"
-                f"Type: {h['signal']} ({h['strength']}pts)\n"
-                f"Entry: ${h['price']:.2f}\n"
-                f"SL: ${h['stop_loss']:.2f} | TP: ${h['take_profit']:.2f}\n\n"
+                f"*#{i}* {emoji} `{h['symbol']}`\n"
+                f"Type: `{h['signal']}` ({h['strength']}pts)\n"
+                f"Entry: `${h['price']:.2f}`\n"
+                f"SL: `${h['stop_loss']:.2f}` | TP: `${h['take_profit']:.2f}`\n\n"
                 f"{reasons}"
             )
             await upd.message.reply_text(msg, parse_mode="Markdown")
@@ -926,45 +930,57 @@ class HyBotTelegram:
     async def _cmd_signals(self, upd: Update, ctx: ContextTypes.DEFAULT_TYPE):
         rec = alert_tracker.recent(8)
         if not rec:
-            await upd.message.reply_text("No logged signals", parse_mode="Markdown")
+            await upd.message.reply_text("*No logged signals*", parse_mode="Markdown")
             return
 
-        lines = ["Recent Signals:", ""]
+        lines = ["*Recent Signals:*\n"]
         for s in reversed(rec):
             ts = s.get("timestamp", "")[11:19]
-            lines.append(f"[{ts}] {s['signal']} {s['symbol']} @{s['price']:.2f}")
+            emoji = "🟢" if s["signal"] == "LONG" else "🔴"
+            lines.append(f"`[{ts}]` {emoji} {s['signal']} `{s['symbol']}` @{s['price']:.2f}")
         await upd.message.reply_text("\n".join(lines), parse_mode="Markdown")
 
     async def _cmd_auto_on(self, upd: Update, ctx: ContextTypes.DEFAULT_TYPE):
         self.auto_execute = True
-        await upd.message.reply_text("Auto-execution ENABLED", parse_mode="Markdown")
+        await upd.message.reply_text(
+            "⚡ *Auto-execution ENABLED*\n"
+            f"Min strength: 65%\n"
+            f"Risk/trade: {RISK_PERCENT*100:.0f}%\n"
+            f"Leverage: {self.leverage}x",
+            parse_mode="Markdown"
+        )
 
     async def _cmd_auto_off(self, upd: Update, ctx: ContextTypes.DEFAULT_TYPE):
         self.auto_execute = False
-        await upd.message.reply_text("Auto-execution DISABLED", parse_mode="Markdown")
+        await upd.message.reply_text("🛑 *Auto-execution DISABLED*", parse_mode="Markdown")
 
     async def _cmd_close(self, upd: Update, ctx: ContextTypes.DEFAULT_TYPE):
         sym = (ctx.args[0] if ctx.args else SOL_DISPLAY)
-        await upd.message.reply_text(f"Closing {sym}...", parse_mode="Markdown")
+        await upd.message.reply_text(f"Closing `{sym}`...", parse_mode="Markdown")
         res = await self.hl.close_position(sym)
         ok = res and res.get("status") != "error"
         await upd.message.reply_text(
-            f"Flattened {sym}" if ok else f"Nothing to close or error for {sym}",
+            f"✅ Flattened `{sym}`" if ok else f"⚠️ Nothing to close or error for `{sym}`",
             parse_mode="Markdown"
         )
 
     async def _cmd_flatten(self, upd: Update, ctx: ContextTypes.DEFAULT_TYPE):
-        await upd.message.reply_text("Closing ALL positions...", parse_mode="Markdown")
+        await upd.message.reply_text("🔄 Closing ALL positions...", parse_mode="Markdown")
         results = await self.hl.close_all_positions()
         cnt = sum(1 for r in results if r.get("result"))
         await upd.message.reply_text(f"Closed {cnt}/{len(results)}.", parse_mode="Markdown")
 
     async def _cmd_config(self, upd: Update, ctx: ContextTypes.DEFAULT_TYPE):
-        kb = [[InlineKeyboardButton(f"Leverage: {self.leverage}x", callback_data=f"cfg|lev:{self.leverage}")]]
+        net_label = "MAIN" if self.hl.is_mainnet else "TEST"
+        auto_label = "ON ⚡" if self.auto_execute else "OFF"
+        
+        kb = [[InlineKeyboardButton(f"⚙️ Leverage: {self.leverage}x", callback_data=f"cfg|lev:{self.leverage}")]]
         await upd.message.reply_text(
-            f"Settings:\nNet: {'MAIN' if self.hl.is_mainnet else 'TEST'}\n"
-            f"Lev: {self.leverage}x\nWatch: {' '.join(self.watchlist)}\n"
-            f"Auto: {'ON' if self.auto_execute else 'OFF'}",
+            f"*Settings Panel*\n\n"
+            f"🌐 Network: `{net_label}`\n"
+            f"💰 Leverage: `{self.leverage}x`\n"
+            f"👁 Watch: `{' '.join(self.watchlist)}`\n"
+            f"🤖 Auto: `{auto_label}`",
             parse_mode="Markdown",
             reply_markup=InlineKeyboardMarkup(kb)
         )
@@ -972,16 +988,36 @@ class HyBotTelegram:
     async def _handle_buttons(self, upd: Update, ctx: ContextTypes.DEFAULT_TYPE):
         q = upd.callback_query
         if not is_authorized(getattr(q.from_user, "id", 0)):
-            await q.answer("Denied", show_alert=True)
+            await q.answer("⛔ Denied", show_alert=True)
             return
-        await q.answer()
-
+        
         data = q.data or ""
+        
         if data.startswith("cfg|lev:"):
-            cur = int(data.split(":")[1])
-            opts = [x for x in [2, 3, 5, 10, 20] if x != cur]
-            self.leverage = opts[0] if opts else 5
-            await q.message.reply_text(f"Leverage -> {self.leverage}x", parse_mode="Markdown")
+            # Cycle through leverage levels
+            try:
+                idx = self.LEVERAGE_LEVELS.index(self.leverage)
+            except ValueError:
+                idx = 0
+            
+            nxt_idx = (idx + 1) % len(self.LEVERAGE_LEVELS)
+            self.leverage = self.LEVERAGE_LEVELS[nxt_idx]
+            
+            net_label = "MAIN" if self.hl.is_mainnet else "TEST"
+            auto_label = "ON ⚡" if self.auto_execute else "OFF"
+            
+            keyboard = [[InlineKeyboardButton(f"⚙️ Leverage: {self.leverage}x", callback_data=f"cfg|lev:{self.leverage}")]]
+            
+            await q.message.edit_text(
+                f"*Settings Panel*\n\n"
+                f"🌐 Network: `{net_label}`\n"
+                f"💰 Leverage: `{self.leverage}x`\n"
+                f"👁 Watch: `{' '.join(self.watchlist)}`\n"
+                f"🤖 Auto: `{auto_label}`",
+                parse_mode="Markdown",
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
+            await q.answer(f"✓ Set to {self.leverage}x")
 
     # ===== LIFECYCLE =========================================================
 
@@ -1033,7 +1069,7 @@ class ScannerDaemon:
     async def run(self):
         self.running = True
         errs = 0
-        logger.info(f"Daemon started - polling {self.INTERVAL_SEC}s")
+        logger.info(f"Daemon started - polling every {self.INTERVAL_SEC}s")
 
         while self.running:
             try:
@@ -1068,12 +1104,13 @@ class ScannerDaemon:
                 await self._execute(sig)
 
     async def _push_alert(self, sig: dict):
-        reasons = "\n".join([f"- {r}" for r in sig["reasons"]])
+        reasons = "\n".join([f"• {r}" for r in sig["reasons"]])
+        emoji = "🟢" if sig["signal"] == "LONG" else "🔴"
         msg = (
-            f"AUTO SIGNAL {sig['symbol']}\n"
-            f"{sig['signal']} ({sig['strength']}pts)\n"
-            f"@ ${sig['price']:.2f}\n"
-            f"SL: ${sig['stop_loss']:.2f} | TP: ${sig['take_profit']:.2f}\n\n{reasons}"
+            f"📡 *AUTO SIGNAL* `{sig['symbol']}`\n"
+            f"{emoji} `{sig['signal']}` ({sig['strength']}pts)\n"
+            f"@ `${sig['price']:.2f}`\n"
+            f"SL: `${sig['stop_loss']:.2f}` | TP: `${sig['take_profit']:.2f}`\n\n{reasons}"
         )
         await self.tg.send_alert(ADMIN_CHAT_ID, msg)
         logger.info(f"Alert pushed: {sig['signal']} {sig['symbol']} @{sig['price']:.2f}")
@@ -1092,7 +1129,7 @@ class ScannerDaemon:
         if res:
             logger.info(f"Executed: {sig['signal']} {sig['symbol']} ${notional:.0f}")
             if self.tg and ADMIN_CHAT_ID:
-                await self.tg.send_alert(ADMIN_CHAT_ID, f"EXECUTED: {sig['signal']} {sig['symbol']} ${notional:.0f}")
+                await self.tg.send_alert(ADMIN_CHAT_ID, f"✅ *EXECUTED*: `{sig['signal']}` `{sig['symbol']}` `${notional:.0f}`")
 
 
 daemon: Optional[ScannerDaemon] = None
@@ -1115,7 +1152,7 @@ async def main():
 
     # Verify connectivity
     bal = await hl_client.get_balance()
-    logger.info(f"Balance fetched: ${bal:,.2f}")
+    logger.info(f"Account value: ${bal:,.2f}")
 
     # Pre-fetch meta
     await hl_client.get_meta()
